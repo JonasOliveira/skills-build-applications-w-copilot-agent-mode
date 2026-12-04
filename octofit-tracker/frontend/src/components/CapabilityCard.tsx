@@ -1,16 +1,14 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { getJson } from '../api/client.js';
 
 type Props<T> = {
   title: string;
   description: string;
-  endpoint: string;
-  responseKey: string;
+  load: () => Promise<T[]>;
   emptyMessage: string;
   renderItem: (item: T) => ReactNode;
 };
 
-export function CapabilityCard<T>({ title, description, endpoint, responseKey, emptyMessage, renderItem }: Props<T>) {
+export function CapabilityCard<T>({ title, description, load, emptyMessage, renderItem }: Props<T>) {
   const [items, setItems] = useState<T[] | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -19,9 +17,8 @@ export function CapabilityCard<T>({ title, description, endpoint, responseKey, e
     let cancelled = false;
     setLoading(true);
     setError(null);
-    getJson<Record<string, T[]>>(endpoint)
-      .then((response) => {
-        const result = response[responseKey];
+    load()
+      .then((result) => {
         if (!Array.isArray(result)) throw new Error('The API returned an invalid response');
         if (!cancelled) setItems(result);
       })
@@ -35,7 +32,7 @@ export function CapabilityCard<T>({ title, description, endpoint, responseKey, e
     return () => {
       cancelled = true;
     };
-  }, [endpoint, responseKey]);
+  }, [load]);
 
   return (
     <section className="card h-100">
