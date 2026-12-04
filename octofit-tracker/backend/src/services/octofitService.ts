@@ -77,11 +77,63 @@ export async function createTeam(input: unknown) {
 }
 
 export async function getLeaderboard() {
-  return [];
+  const teams = await Team.aggregate<{ teamName: string; totalPoints: number }>([
+    {
+      $lookup: {
+        from: Activity.collection.name,
+        localField: '_id',
+        foreignField: 'team',
+        as: 'activities',
+      },
+    },
+    {
+      $project: {
+        _id: 0,
+        teamName: '$name',
+        totalPoints: { $sum: '$activities.points' },
+      },
+    },
+    { $sort: { totalPoints: -1, teamName: 1 } },
+  ]);
+
+  return teams.map(({ teamName, totalPoints }, index) => ({
+    teamName,
+    totalPoints,
+    rank: index + 1,
+  }));
 }
 
-export async function suggestWorkouts(_userEmail: string) {
-  return Workout.find().limit(1).lean();
+export async function suggestWorkouts(userEmail: string) {
+  const user = await User.findOne({ email: userEmail }).lean();
+  if (!user) {
+    throw Object.assign(new Error('User not found'), { status: 404 });
+  }
+
+  const [recentActivity, workouts] = await Promise.all([
+    Activity.findOne({ user: user._id }).sort({ occurredAt: -1 }).lean(),
+    Workout.find().lean(),
+  ]);
+  const fitnessGoal = user.fitnessGoal.toLowerCase();
+  const activityType = recentActivity?.type.toLowerCase();
+
+  return workouts
+    .map((workout) => {
+      const matchesGoal = workout.focus.toLowerCase() === fitnessGoal;
+      const matchesActivity = activityType !== undefined && workout.focus.toLowerCase() === activityType;
+      const reason = matchesGoal
+        ? `Recommended for your ${user.fitnessGoal} goal${recentActivity ? ` and recent ${recentActivity.type} activity` : ''}`
+        : matchesActivity
+          ? `Recommended for your recent ${activityType} activity`
+          : 'Suggested based on your fitness profile';
+
+      return {
+        workout,
+        score: (matchesGoal ? 2 : 0) + (matchesActivity ? 1 : 0),
+        reason,
+      };
+    })
+    .sort((left, right) => right.score - left.score)
+    .map(({ workout, reason }) => ({ ...workout, reason }));
 }
 
 export { User };
